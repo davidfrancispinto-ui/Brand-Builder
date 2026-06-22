@@ -129,19 +129,30 @@ export async function generateDecisionTree(problemSummary: string): Promise<Deci
     config: {
       responseMimeType: "application/json",
       responseSchema: DECISION_TREE_SCHEMA,
+      maxOutputTokens: 4096,
+      thinkingConfig: {
+        thinkingBudget: 0,
+      },
     },
   });
 
   const text = response.text;
   if (!text) {
-    throw new Error("Decision tree generation failed: no content was returned.");
+    const finishReason = response.candidates?.[0]?.finishReason;
+    throw new Error(
+      `Decision tree generation failed: no content was returned${
+        finishReason ? ` (finish reason: ${finishReason})` : ""
+      }.`
+    );
   }
 
   let parsed: DecisionTree;
   try {
     parsed = JSON.parse(text);
   } catch {
-    throw new Error("Decision tree generation failed: malformed JSON returned.");
+    throw new Error(
+      `Decision tree generation failed: malformed JSON returned. Raw response: ${text.slice(0, 500)}`
+    );
   }
 
   if (!parsed.rootId || !Array.isArray(parsed.nodes) || parsed.nodes.length === 0) {
