@@ -61,6 +61,13 @@ export default function Home() {
             ad, and a social media post &mdash; with a consistent look in every shot, and
             no people in the images.
           </p>
+          <p className="text-sm text-zinc-500 dark:text-zinc-400">
+            Looking to triage a recurring support issue instead?{" "}
+            <a href="/triage" className="font-medium underline hover:text-zinc-900 dark:hover:text-zinc-100">
+              Try Issue Triage
+            </a>
+            .
+          </p>
         </header>
 
         <form

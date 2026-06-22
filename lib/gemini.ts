@@ -1,6 +1,7 @@
-import { GoogleGenAI, Modality } from "@google/genai";
+import { GoogleGenAI, Modality, Type } from "@google/genai";
 
 const IMAGE_MODEL = "gemini-2.5-flash-image";
+const TEXT_MODEL = "gemini-2.5-flash";
 
 export interface GeneratedImage {
   data: string; // base64
@@ -58,4 +59,94 @@ export async function generateImage(
     data: imagePart.inlineData.data,
     mimeType: imagePart.inlineData.mimeType,
   };
+}
+
+export interface DecisionTreeNode {
+  id: string;
+  // Present on branch nodes.
+  question?: string;
+  yesNext?: string;
+  noNext?: string;
+  // Present on leaf nodes.
+  resolution?: string;
+  ticketNote?: string;
+}
+
+export interface DecisionTree {
+  rootId: string;
+  nodes: DecisionTreeNode[];
+}
+
+const DECISION_TREE_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    rootId: { type: Type.STRING },
+    nodes: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          id: { type: Type.STRING },
+          question: { type: Type.STRING },
+          yesNext: { type: Type.STRING },
+          noNext: { type: Type.STRING },
+          resolution: { type: Type.STRING },
+          ticketNote: { type: Type.STRING },
+        },
+        required: ["id"],
+      },
+    },
+  },
+  required: ["rootId", "nodes"],
+};
+
+const DECISION_TREE_INSTRUCTIONS =
+  "You are building a branching yes/no decision tree to help a support or operations " +
+  "team triage a recurring problem and standardize how it gets resolved.\n\n" +
+  "Given a free-text problem summary, produce a decision tree of 4-8 nodes:\n" +
+  "- Branch nodes have a short yes/no diagnostic `question`, plus `yesNext` and `noNext` " +
+  "ids pointing to other nodes in the tree.\n" +
+  "- Leaf nodes (no question) have a `resolution` (1-3 sentences describing the recommended " +
+  "fix or next step) and a `ticketNote` (a copy-paste-ready ticket note written in plain " +
+  "text, summarizing the diagnosis path and the recommended resolution, suitable for pasting " +
+  "into a support ticket so anyone handling a similar problem follows the same process).\n" +
+  "- Every yesNext/noNext id must reference a node that exists in `nodes`.\n" +
+  "- `rootId` must reference the first question to ask.\n" +
+  "- Keep questions short, concrete, and answerable with yes/no.\n" +
+  "Respond with JSON only, matching the schema.";
+
+export async function generateDecisionTree(problemSummary: string): Promise<DecisionTree> {
+  const ai = getClient();
+
+  const response = await ai.models.generateContent({
+    model: TEXT_MODEL,
+    contents: [
+      {
+        role: "user",
+        parts: [{ text: `${DECISION_TREE_INSTRUCTIONS}\n\nProblem summary:\n${problemSummary}` }],
+      },
+    ],
+    config: {
+      responseMimeType: "application/json",
+      responseSchema: DECISION_TREE_SCHEMA,
+    },
+  });
+
+  const text = response.text;
+  if (!text) {
+    throw new Error("Decision tree generation failed: no content was returned.");
+  }
+
+  let parsed: DecisionTree;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Error("Decision tree generation failed: malformed JSON returned.");
+  }
+
+  if (!parsed.rootId || !Array.isArray(parsed.nodes) || parsed.nodes.length === 0) {
+    throw new Error("Decision tree generation failed: incomplete tree returned.");
+  }
+
+  return parsed;
 }
